@@ -3,7 +3,7 @@
 const http = require('http'), crypto = require('crypto');
 const rooms = {};
  
-function next(r, phase) { r.phase = phase; r.picks = [null, null]; r.turn++; r.end = Date.now() + 5500; }
+function next(r, phase) { r.phase = phase; r.picks = [null, null]; r.turn++; r.end = Date.now() + 10500; }
 function ready(r, then) { r.then = then; next(r, 'ready'); }
  
 function resolve(r) {
