@@ -1,5 +1,5 @@
 // Hand Cricket: run "node server.js", then open http://localhost:3000
-const http = require('http'), crypto = require('crypto');
+const http = require('http'), crypto = require('crypto'), fs = require('fs'), path = require('path');
 const rooms = {};
 
 function next(r, phase) { r.phase = phase; r.picks = [null, null]; r.turn++; r.end = Date.now() + 5500; }
@@ -193,36 +193,28 @@ button:active{transform:scale(.92)}
 <button id="snd" aria-label="Music on or off">🔇</button>
 <script>
 (() => {
-  // original arcade loop made in code (no audio files)
+  // calm original tune made in code (no audio files, no drums)
   const b = document.getElementById('snd');
-  let ac, out, noise, step = 0, at = 0, on = false, off = false;
+  let ac, out, step = 0, at = 0, on = false, off = false;
   const hz = n => 220 * Math.pow(2, n / 12);
-  const lead = [12,0,15,19,0,17,15,12, 8,0,12,15,0,17,15,0, 10,0,14,17,0,19,17,14, 7,10,14,0,19,17,15,14];
-  const bass = [0,-4,-2,-5];
-  function tone(f, t, len, type, vol, to) {
+  const lead = [19,null,22,null,24,null,22,null, 17,null,19,null,22,null,null,null, 15,null,19,null,24,null,22,null, 20,null,19,null,15,null,null,null];
+  const chords = [[-9,-5,-2],[-14,-10,-7],[-12,-9,-5],[-16,-12,-9]];
+  function tone(f, t, len, type, vol, attack) {
     const o = ac.createOscillator(), g = ac.createGain();
-    o.type = type; o.frequency.setValueAtTime(f, t);
-    if (to) o.frequency.exponentialRampToValueAtTime(to, t + len);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(.001, t); g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(.001, t + len);
     o.connect(g).connect(out); o.start(t); o.stop(t + len);
-  }
-  function hat(t, vol) {
-    const n = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter();
-    n.buffer = noise; f.type = 'highpass'; f.frequency.value = 7000;
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + .06);
-    n.connect(f).connect(g).connect(out); n.start(t); n.stop(t + .07);
   }
   function tick() {
     if (!on) return;
-    const hot = !!document.getElementById('t'), gap = 60 / (hot ? 172 : 140) / 2;
+    const gap = 60 / 72 / 2;
     if (at < ac.currentTime) at = ac.currentTime + .05;
     while (at < ac.currentTime + .2) {
-      const i = step % 32, root = bass[i >> 3];
-      if (i % 2 === 0) tone(150, at, .14, 'sine', .7, 45);
-      if (i % 4 === 2) hat(at, .35);
-      if (hot || i % 2) hat(at, .12);
-      tone(hz(root - 12 + (i % 2 ? 12 : 0)), at, gap * .9, 'sawtooth', .12);
-      if (lead[i]) tone(hz(lead[i]), at, gap * 1.4, 'square', .09);
+      const i = step % 32, chord = chords[i >> 3];
+      if (i % 8 === 0) chord.forEach(n => tone(hz(n), at, gap * 9, 'sine', .14, .6));
+      if (i % 2 === 0) tone(hz(chord[(i / 2) % 3] + 12), at, gap * 3, 'sine', .07, .05);
+      if (lead[i] !== null) tone(hz(lead[i]), at, gap * 4, 'triangle', .11, .08);
       at += gap; step++;
     }
   }
@@ -230,13 +222,21 @@ button:active{transform:scale(.92)}
     if (!ac) {
       ac = new (window.AudioContext || window.webkitAudioContext)();
       out = ac.createGain(); out.gain.value = .35; out.connect(ac.destination);
-      noise = ac.createBuffer(1, ac.sampleRate / 10, ac.sampleRate);
-      noise.getChannelData(0).forEach((_, i, d) => d[i] = Math.random() * 2 - 1);
       setInterval(tick, 60);
     }
     ac.resume(); on = true; b.textContent = '🔊';
   }
+  const clips = { start: new Audio('/start.mp3'), win: new Audio('/win.mp3') };
+  const quiet = q => { if (out) out.gain.value = q ? 0 : .35; };
+  window.stopClips = () => { Object.values(clips).forEach(a => { a.pause(); a.currentTime = 0; }); quiet(false); };
+  window.playClip = name => {
+    stopClips();
+    if (off) return;
+    clips[name].play().then(() => quiet(true)).catch(() => {});
+  };
+  Object.values(clips).forEach(a => a.onended = () => quiet(false));
   b.onclick = e => {
+    stopClips();
     e.stopPropagation();
     if (on) { on = false; off = true; ac.suspend(); b.textContent = '🔇'; } else { off = false; start(); }
   };
@@ -293,6 +293,9 @@ function draw(r) {
     else if (r.msg && r.msg.includes('hit ' + r.max + ',')) rain(['🚀', '🔥', '💥']);
     if (r.phase === 'over') rain(['🎉', '🏆', '🏏', '✨']);
   }
+  if (fresh && r.phase === 'call') playClip('start');
+  if (fresh && r.phase === 'play') stopClips();
+  if (fresh && r.phase === 'over' && r.msg.includes(r.names[r.me] + ' wins')) playClip('win');
   const N = r.names.map(esc), p = r.phase, me = r.me;
   const nums = '<div class="pad">' + Array.from({ length: r.max }, (_, i) => btn(i + 1, i + 1, 'n')).join('') + '</div>';
   let h = '';
@@ -336,6 +339,12 @@ if (!s) home(); poll();
 </script>`;
 
 const server = http.createServer((req, res) => {
+  if (req.url === '/start.mp3' || req.url === '/win.mp3') {
+    return fs.readFile(path.join(__dirname, req.url), (err, data) => {
+      res.writeHead(err ? 404 : 200, { 'content-type': 'audio/mpeg' });
+      res.end(data);
+    });
+  }
   if (req.method !== 'POST') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page); }
   let body = '';
   req.on('data', d => { body += d; if (body.length > 2000) req.destroy(); });
