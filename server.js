@@ -340,7 +340,7 @@ if (!s) home(); poll();
 const server = http.createServer((req, res) => {
   if (req.url === '/start.mp3' || req.url === '/win.mp3') {
     return fs.readFile(path.join(__dirname, req.url), (err, data) => {
-      res.writeHead(err ? 404 : 200, { 'content-type': 'audio/mpeg' });
+      res.writeHead(err ? 404 : 200, { 'content-type': 'audio/mpeg', 'cache-control': err ? 'no-store' : 'max-age=86400' });
       res.end(data);
     });
   }
