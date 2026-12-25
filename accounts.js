@@ -52,7 +52,15 @@ async function play(user, q) {
   if (q.do === 'join') return room.p[0].id === user.id ? { error: 'You cannot play yourself' } : seat(user, q);
   const me = room.p.findIndex(u => u.id === user.id);
   if (me < 0) return { error: 'Not your room' };
-  if (room.gone) return { error: room.gone === user.id ? 'You were away for 60 seconds. It counts as a loss.' : 'Your friend left. You win!' };
+  if (q.do === 'leave') { // Home button: leaving mid-match is a loss
+    if (!room.gone) {
+      room.gone = user.id;
+      room.note = room.live ? 'Your friend left. You win!' : 'Your friend went home.';
+      if (room.live) { room.live = false; await save(room.p, 1 - me, 'quit', ''); }
+    }
+    return {};
+  }
+  if (room.gone) return { error: room.gone === user.id ? 'You left that match. It counts as a loss.' : room.note || 'Your friend left. You win!' };
   room.seen[me] = Date.now();
   const r = await inner(q);
   if (r.error) return r;
@@ -115,7 +123,7 @@ async function route(url, q) {
   }
   if (q.do === 'find') {
     const w = waiting, room = w && rooms[w.code];
-    if (room && w.user !== user.id && room.p.length === 1 && Date.now() - room.seen[0] < 5000) {
+    if (room && !room.gone && w.user !== user.id && room.p.length === 1 && Date.now() - room.seen[0] < 5000) {
       waiting = null;
       return seat(user, { do: 'join', code: w.code });
     }
@@ -146,17 +154,23 @@ const addOn = `<style>
     return res;
   };
   addEventListener('DOMContentLoaded', () => {
-    document.body.insertAdjacentHTML('beforeend', '<div id="gate"></div><div id="bar"><button id="find">Find opponent</button><button id="lead">Leaderboard</button><button id="logout">Log out</button></div>');
+    document.body.insertAdjacentHTML('beforeend', '<div id="gate"></div><div id="bar"><button id="home">🏠 Home</button><button id="lead">Leaderboard</button><button id="logout">Log out</button></div>');
     const el = id => document.getElementById(id);
-    el('find').onclick = async () => {
-      const a = await post('/x', { do: 'find', token: get() });
-      if (a.login) return gate();
-      if (a.error) return home(a.error);
-      s = a; sessionStorage.hc = JSON.stringify(a);
-    };
     el('lead').onclick = board;
+    el('home').onclick = async () => {
+      const room = s;
+      if (!room || (document.querySelector('#app .n, [data-v=ready]') && !confirm('Leave now? A match in progress counts as a loss.'))) return;
+      home();
+      await post('/api', { ...room, do: 'leave', token: get() });
+    };
     el('logout').onclick = () => { localStorage.removeItem('hcToken'); home(); gate(); };
-    setInterval(() => { el('find').style.display = s ? 'none' : ''; }, 300);
+    setInterval(() => { // keep Find opponent on the home screen
+      const create = el('cr');
+      if (!create || el('find')) return;
+      create.insertAdjacentHTML('beforebegin', '<button id="find">🔍 Find opponent</button>');
+      el('find').onclick = find;
+    }, 100);
+    setInterval(() => { el('home').style.display = s ? '' : 'none'; }, 300);
     if (!get()) gate();
   });
   function gate(msg) {
@@ -171,6 +185,33 @@ const addOn = `<style>
     };
     document.getElementById('in').onclick = () => go('login');
     document.getElementById('up').onclick = () => go('register');
+  }
+  async function find() {
+    const a = await post('/x', { do: 'find', token: get() });
+    if (a.login) return gate();
+    if (a.error) return home(a.error);
+    s = a; sessionStorage.hc = JSON.stringify(a);
+    const g = document.getElementById('gate'), end = Date.now() + 30000;
+    g.style.display = 'flex';
+    g.innerHTML = '<h2>🔍 Searching for an opponent…</h2><h2 id="secs">30</h2><button id="stop">Cancel</button>';
+    let over = false;
+    const quit = async msg => {
+      over = true; g.style.display = 'none'; home(msg);
+      await post('/api', { ...a, do: 'leave', token: get() });
+    };
+    document.getElementById('stop').onclick = () => quit();
+    const look = async () => {
+      if (over) return;
+      let r = {};
+      try { r = await post('/api', { ...a, do: 'state', token: get() }); } catch (e) {}
+      if (over) return;
+      if (r.phase && r.phase !== 'lobby') { g.style.display = 'none'; return; }
+      const left = Math.ceil((end - Date.now()) / 1000);
+      if (left <= 0) return quit('😕 No opponents right now. Tap Create room and invite your friend with the code.');
+      document.getElementById('secs').textContent = left;
+      setTimeout(look, 1000);
+    };
+    look();
   }
   async function board() {
     const d = await post('/x', { do: 'board', token: get() });
