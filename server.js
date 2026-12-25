@@ -195,7 +195,7 @@ button:active{transform:scale(.92)}
 (() => {
   // calm original tune made in code (no audio files, no drums)
   const b = document.getElementById('snd');
-  let ac, out, step = 0, at = 0, on = false, off = false;
+  let ac, out, step = 0, at = 0, on = false, off = false, match = false;
   const hz = n => 220 * Math.pow(2, n / 12);
   const lead = [19,null,22,null,24,null,22,null, 17,null,19,null,22,null,null,null, 15,null,19,null,24,null,22,null, 20,null,19,null,15,null,null,null];
   const chords = [[-9,-5,-2],[-14,-10,-7],[-12,-9,-5],[-16,-12,-9]];
@@ -207,7 +207,7 @@ button:active{transform:scale(.92)}
     o.connect(g).connect(out); o.start(t); o.stop(t + len);
   }
   function tick() {
-    if (!on) return;
+    if (!on || !match) return;
     const gap = 60 / 72 / 2;
     if (at < ac.currentTime) at = ac.currentTime + .05;
     while (at < ac.currentTime + .2) {
@@ -232,15 +232,22 @@ button:active{transform:scale(.92)}
   window.playClip = name => {
     stopClips();
     if (off) return;
-    clips.start.loop = true; quiet(true); clips[name].play().catch(() => quiet(false));
+    clips[name].play().then(() => quiet(true)).catch(() => {});
   };
   Object.values(clips).forEach(a => a.onended = () => quiet(false));
+  clips.start.loop = true; clips.start.preload = 'auto';
+  // start.mp3 before batting, the slow tune only once the match is on
+  window.setMatch = v => { match = v; };
   b.onclick = e => {
     stopClips();
     e.stopPropagation();
-    if (on) { on = false; off = true; ac.suspend(); b.textContent = '🔇'; } else { off = false; start(); }
+    if (on) { on = false; off = true; ac.suspend(); b.textContent = '🔇'; } else { off = false; start(); if (!match) playClip('start'); }
   };
-  document.addEventListener('click', e => { if (!on && !off && e.target !== b) { start(); playClip('start'); } });
+  document.addEventListener('click', e => {
+    if (off || e.target === b) return;
+    if (!on) start();
+    if (!match && clips.start.paused && clips.win.paused) playClip('start');
+  });
   document.addEventListener('visibilitychange', () => { if (ac && on) document.hidden ? ac.suspend() : ac.resume(); });
 })();
 </script>
@@ -252,7 +259,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';')
 const call = body => fetch('/api', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
 const btn = (v, t, c) => '<button class="' + (c || '') + '" data-v="' + v + '">' + t + '</button>';
 function home(err) {
-  s = null; shown = ''; sessionStorage.removeItem('hc');
+  s = null; shown = ''; sessionStorage.removeItem('hc'); setMatch(false);
   app.innerHTML = '<div class="box"><input id="nm" placeholder="Your name" maxlength="14"><br>Numbers 1 to <select id="mx">' +
     [2,3,4,5,6,7,8,9,10].map(n => '<option' + (n === 6 ? ' selected' : '') + '>' + n + '</option>').join('') +
     '</select><br><button id="cr">Create room</button><hr><input id="cd" placeholder="Room code" maxlength="6"><button id="jn">Join</button><p class="alert">' + (err || '') + '</p></div>';
@@ -293,7 +300,8 @@ function draw(r) {
     else if (r.msg && r.msg.includes('hit ' + r.max + ',')) rain(['🚀', '🔥', '💥']);
     if (r.phase === 'over') rain(['🎉', '🏆', '🏏', '✨']);
   }
-  if (fresh && r.phase === 'play') stopClips();
+  if (fresh && r.phase === 'play') { stopClips(); setMatch(true); }
+  if (fresh && r.phase === 'call') { setMatch(false); playClip('start'); }
   if (fresh && r.phase === 'over' && r.msg.includes(r.names[r.me] + ' wins')) playClip('win');
   const N = r.names.map(esc), p = r.phase, me = r.me;
   const nums = '<div class="pad">' + Array.from({ length: r.max }, (_, i) => btn(i + 1, i + 1, 'n')).join('') + '</div>';
