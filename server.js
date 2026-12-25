@@ -232,7 +232,7 @@ button:active{transform:scale(.92)}
   window.playClip = name => {
     stopClips();
     if (off) return;
-    clips[name].play().then(() => quiet(true)).catch(() => {});
+    clips.start.loop = true; quiet(true); clips[name].play().catch(() => quiet(false));
   };
   Object.values(clips).forEach(a => a.onended = () => quiet(false));
   b.onclick = e => {
